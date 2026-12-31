@@ -33,28 +33,35 @@ jobs:
 
       - name: Generate ICS files from JSON
         run: |
-          # Use a simple python snippet to generate ICS from updated JSON
-          python3 -c '
+          # Generate one ICS file per year that actually has JSON data, so a
+          # newly added year is picked up without editing this workflow.
+          python3 - <<'PY'
           import json, os
-          for year in range(2021, 2030):
+          years = sorted(
+              int(f[:-5]) for f in os.listdir("data/holidays/json")
+              if f.endswith(".json") and f[:-5].isdigit()
+          )
+          for year in years:
               json_path = f"data/holidays/json/{year}.json"
-              if os.path.exists(json_path):
-                  with open(json_path) as f: holidays = json.load(f)
-                  content = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//NimuthuGanegoda//Sri Lanka Holidays//EN", "CALSCALE:GREGORIAN", "METHOD:PUBLISH", "X-WR-CALNAME:Sri Lanka Holidays "+str(year), "X-WR-TIMEZONE:Asia/Colombo"]
-                  for h in holidays:
-                      uid = h["uid"] if "@" in h["uid"] else h["uid"]+"@srilanka-holidays.api"
-                      content.extend(["BEGIN:VEVENT", f"UID:{uid}", f"DTSTART;VALUE=DATE:{h[\"start\"].replace(\"-\", \"\")}", f"DTEND;VALUE=DATE:{h[\"end\"].replace(\"-\", \"\")}", f"SUMMARY:{h[\"summary\"]}", "STATUS:CONFIRMED", "TRANSP:TRANSPARENT", "X-APPLE-TRAVEL-ADVISORY-BEHAVIOR:AUTOMATIC", "BEGIN:VALARM", "ACTION:AUDIO", "TRIGGER:-PT15H", "END:VALARM", "END:VEVENT"])
-                  content.append("END:VCALENDAR")
-                  with open(f"data/holidays/ics/{year}.ics", "w") as f: f.write("\n".join(content))
-          '
+              with open(json_path) as f:
+                  holidays = json.load(f)
+              content = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//NimuthuGanegoda//Sri Lanka Holidays//EN", "CALSCALE:GREGORIAN", "METHOD:PUBLISH", "X-WR-CALNAME:Sri Lanka Holidays "+str(year), "X-WR-TIMEZONE:Asia/Colombo"]
+              for h in holidays:
+                  uid = h["uid"] if "@" in h["uid"] else h["uid"]+"@srilanka-holidays.api"
+                  content.extend(["BEGIN:VEVENT", f"UID:{uid}", f"DTSTART;VALUE=DATE:{h['start'].replace('-', '')}", f"DTEND;VALUE=DATE:{h['end'].replace('-', '')}", f"SUMMARY:{h['summary']}", "STATUS:CONFIRMED", "TRANSP:TRANSPARENT", "X-APPLE-TRAVEL-ADVISORY-BEHAVIOR:AUTOMATIC", "BEGIN:VALARM", "ACTION:AUDIO", "TRIGGER:-PT15H", "END:VALARM", "END:VEVENT"])
+              content.append("END:VCALENDAR")
+              with open(f"data/holidays/ics/{year}.ics", "w") as f:
+                  f.write("\n".join(content))
+          PY
 
       - name: Run CSV/XML Converters
         run: |
-          for year in {2021..2029}; do
+          years=$(python3 -c "import os;print(' '.join(sorted(f[:-5] for f in os.listdir('data/holidays/json') if f.endswith('.json') and f[:-5].isdigit())))")
+          for year in $years; do
             if [ -f "data/holidays/ics/$year.ics" ]; then
-              python src/converters/icalendar_to_csv.py data/holidays/ics/$year.ics
-              python src/converters/icalendar_to_xml.py data/holidays/ics/$year.ics
-              python src/converters/icalendar_to_json.py data/holidays/ics/$year.ics
+              python src/converters/icalendar_to_csv.py "data/holidays/ics/$year.ics"
+              python src/converters/icalendar_to_xml.py "data/holidays/ics/$year.ics"
+              python src/converters/icalendar_to_json.py "data/holidays/ics/$year.ics"
             fi
           done
 

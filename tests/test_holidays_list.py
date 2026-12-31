@@ -20,9 +20,6 @@ from fastapi.testclient import TestClient
 
 from src.api.app import app, verify_api_key
 
-# Override API key validation for tests
-app.dependency_overrides[verify_api_key] = lambda: "test_key"
-
 client = TestClient(app)
 
 # Sample holiday data for mocking

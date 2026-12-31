@@ -8,16 +8,19 @@ sl_2028_02@srilanka-holidays.api,Tamil Thai Pongal Day *†‡,"- Public Holiday
 sl_2028_03@srilanka-holidays.api,National Day *†‡,"- Public Holiday
 - Bank Holiday
 - Mercantile Holiday",2028-02-04,2028-02-05
-sl_2028_04@srilanka-holidays.api,Mahasivarathri Day *†,"- Public Holiday
-- Bank Holiday",2028-02-23,2028-02-24
 sl_2028_05@srilanka-holidays.api,Nawam Full Moon Poya Day *†,"- Public Holiday
 - Bank Holiday
-- Poya Holiday",2028-02-25,2028-02-26
+- Poya Holiday",2028-02-10,2028-02-11
+sl_2028_04@srilanka-holidays.api,Mahasivarathri Day *†,"- Public Holiday
+- Bank Holiday",2028-02-23,2028-02-24
 sl_2028_06@srilanka-holidays.api,Id Ul-Fitr (Ramazan Festival Day) *†,"- Public Holiday
 - Bank Holiday",2028-02-26,2028-02-27
 sl_2028_07@srilanka-holidays.api,Madin Full Moon Poya Day *†,"- Public Holiday
 - Bank Holiday
-- Poya Holiday",2028-03-25,2028-03-26
+- Poya Holiday",2028-03-11,2028-03-12
+sl_2028_11@srilanka-holidays.api,Bak Full Moon Poya Day *†,"- Public Holiday
+- Bank Holiday
+- Poya Holiday",2028-04-09,2028-04-10
 sl_2028_08@srilanka-holidays.api,Day prior to Sinhala & Tamil New Year Day *†‡,"- Public Holiday
 - Bank Holiday
 - Mercantile Holiday",2028-04-13,2028-04-14
@@ -26,51 +29,48 @@ sl_2028_09@srilanka-holidays.api,Good Friday *†,"- Public Holiday
 sl_2028_10@srilanka-holidays.api,Sinhala & Tamil New Year Day *†‡,"- Public Holiday
 - Bank Holiday
 - Mercantile Holiday",2028-04-14,2028-04-15
-sl_2028_11@srilanka-holidays.api,Bak Full Moon Poya Day *†,"- Public Holiday
-- Bank Holiday
-- Poya Holiday",2028-04-24,2028-04-25
 sl_2028_12@srilanka-holidays.api,May Day *†‡,"- Public Holiday
 - Bank Holiday
 - Mercantile Holiday",2028-05-01,2028-05-02
 sl_2028_13@srilanka-holidays.api,Id Ul-Alha (Hadji Festival Day) *†,"- Public Holiday
 - Bank Holiday",2028-05-05,2028-05-06
-sl_obs_20280514@srilanka-holidays.api,Mother's Day,Observance,2028-05-14,2028-05-15
 sl_2028_14@srilanka-holidays.api,Vesak Full Moon Poya Day *†,"- Public Holiday
 - Bank Holiday
-- Poya Holiday",2028-05-23,2028-05-24
+- Poya Holiday",2028-05-08,2028-05-09
 sl_2028_15@srilanka-holidays.api,Day following Vesak Full Moon Poya Day *†‡,"- Public Holiday
 - Bank Holiday
 - Mercantile Holiday
-- Poya Holiday",2028-05-24,2028-05-25
-sl_obs_20280618@srilanka-holidays.api,Father's Day,Observance,2028-06-18,2028-06-19
+- Poya Holiday",2028-05-09,2028-05-10
+sl_obs_20280514@srilanka-holidays.api,Mother's Day,Observance,2028-05-14,2028-05-15
 sl_2028_16@srilanka-holidays.api,Poson Full Moon Poya Day *†,"- Public Holiday
 - Bank Holiday
-- Poya Holiday",2028-06-22,2028-06-23
+- Poya Holiday",2028-06-07,2028-06-08
+sl_obs_20280618@srilanka-holidays.api,Father's Day,Observance,2028-06-18,2028-06-19
 sl_2028_17@srilanka-holidays.api,Esala Full Moon Poya Day *†,"- Public Holiday
 - Bank Holiday
-- Poya Holiday",2028-07-21,2028-07-22
+- Poya Holiday",2028-07-06,2028-07-07
 sl_2028_18@srilanka-holidays.api,Milad-Un-Nabi (Holy Prophet's Birthday) *†‡,"- Public Holiday
 - Bank Holiday
 - Mercantile Holiday",2028-08-03,2028-08-04
 sl_2028_19@srilanka-holidays.api,Nikini Full Moon Poya Day *†,"- Public Holiday
 - Bank Holiday
-- Poya Holiday",2028-08-20,2028-08-21
+- Poya Holiday",2028-08-05,2028-08-06
 sl_2028_20@srilanka-holidays.api,Binara Full Moon Poya Day *†,"- Public Holiday
 - Bank Holiday
-- Poya Holiday",2028-09-18,2028-09-19
+- Poya Holiday",2028-09-03,2028-09-04
 sl_obs_20281001@srilanka-holidays.api,Children's Day,Observance,2028-10-01,2028-10-02
+sl_2028_22@srilanka-holidays.api,Vap Full Moon Poya Day *†,"- Public Holiday
+- Bank Holiday
+- Poya Holiday",2028-10-03,2028-10-04
 sl_obs_20281006@srilanka-holidays.api,Teachers' Day,Observance,2028-10-06,2028-10-07
 sl_2028_21@srilanka-holidays.api,Deepavali Festival Day *†,"- Public Holiday
 - Bank Holiday",2028-10-17,2028-10-18
-sl_2028_22@srilanka-holidays.api,Vap Full Moon Poya Day *†,"- Public Holiday
-- Bank Holiday
-- Poya Holiday",2028-10-18,2028-10-19
 sl_2028_23@srilanka-holidays.api,Il Full Moon Poya Day *†,"- Public Holiday
 - Bank Holiday
-- Poya Holiday",2028-11-16,2028-11-17
+- Poya Holiday",2028-11-02,2028-11-03
 sl_2028_24@srilanka-holidays.api,Unduvap Full Moon Poya Day *†,"- Public Holiday
 - Bank Holiday
-- Poya Holiday",2028-12-15,2028-12-16
+- Poya Holiday",2028-12-02,2028-12-03
 sl_2028_25@srilanka-holidays.api,Christmas Day *†‡,"- Public Holiday
 - Bank Holiday
 - Mercantile Holiday",2028-12-25,2028-12-26

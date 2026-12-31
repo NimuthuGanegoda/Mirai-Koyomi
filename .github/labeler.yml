@@ -1,39 +1,47 @@
+# Labels applied by actions/labeler based on the paths changed in a PR.
+# Paths must match the real repository layout.
+
 # Add 'converters' to any changes within converter scripts
 converters:
-  - converters/*
+  - src/converters/**
+
+# Add 'data' to any holiday data change
+data:
+  - data/holidays/**
 
 # Add 'ics' to any data upgrades or changes within ICS files
 ics:
-  - ics/*
+  - data/holidays/ics/**
 
 # Add 'csv' to any data upgrades or changes within CSV files
 csv:
-  - csv/*
+  - data/holidays/csv/**
 
 # Add 'xml' to any data upgrades or changes within XML files
 xml:
-  - xml/*
+  - data/holidays/xml/**
 
 # Add 'json' to any data upgrades or changes within JSON files
 json:
-  - json/*
+  - data/holidays/json/**
 
-# Add 'srcdata' to all changes in csv, ics, xml, and json directories
-srcdata:
-  - ics/*
-  - csv/*
-  - xml/*
-  - json/*
-  - Tentative-Holiday-Data/*
-
-# Add 'api' to any changes within api
+# Add 'api' to any changes within the API
 api:
-  - main.py
-  - app.py
+  - src/api/**
+
+# Add 'tests' to any changes within the test suites
+tests:
+  - tests/**
+  - src/tests/**
+
+# Add 'ci' to workflow and dependency changes
+ci:
+  - .github/**
+  - requirements/**
 
 # Add 'docs' to new documentation & related files
 docs:
-  - docs/*
+  - docs/**
   - README.md
   - LICENSE
   - CONTRIBUTING.md
@@ -41,4 +49,4 @@ docs:
 
 # Add 'frontend' to any changes within frontend files
 frontend:
-  - public/*
+  - public/**

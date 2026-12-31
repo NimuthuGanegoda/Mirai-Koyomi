@@ -6,9 +6,6 @@ from unittest.mock import patch
 
 client = TestClient(app)
 
-# Override the verify_api_key dependency to always return a valid key
-app.dependency_overrides[verify_api_key] = lambda: "test_key"
-
 @pytest.fixture
 def mock_dns_resolve():
     with patch("socket.gethostbyname") as mock:
@@ -57,14 +54,19 @@ def test_combined_calendar_invalid_scheme():
 
 def test_combined_calendar_unknown_host(mock_dns_resolve):
     mock_dns_resolve.side_effect = socket.gaierror
-    with patch("httpx.AsyncClient.get") as mock_get:
-        # Since it passes the gaierror, it tries to fetch the URL, so mock it.
-        mock_get.return_value.status_code = 400
-        mock_get.return_value.content = b""
-        response = client.get("/api/v1/combined_calendar?ics_url=http://unknown-host.com/test.ics")
-        # In this case it should fail at the fetch step since status_code is 400
-        assert response.status_code == 400
-        assert response.json()["detail"] == "Failed to fetch the provided ICS URL"
+    response = client.get("/api/v1/combined_calendar?ics_url=http://unknown-host.invalid/test.ics")
+    assert response.status_code == 400
+    assert response.json()["detail"] == "Failed to fetch the provided ICS URL"
+
+
+def test_second_dns_lookup_failure_fails_closed(mock_dns_resolve):
+    # gethostbyname succeeds with a public address, but getaddrinfo fails.
+    # The validator must refuse rather than skip the IP checks.
+    mock_dns_resolve.return_value = "93.184.216.34"
+    with patch("socket.getaddrinfo", side_effect=socket.gaierror):
+        response = client.get("/api/v1/combined_calendar?ics_url=http://example.com/test.ics")
+    assert response.status_code == 400
+    assert response.json()["detail"] == "Failed to fetch the provided ICS URL"
 
 
 @pytest.fixture(autouse=True)

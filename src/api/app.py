@@ -13,7 +13,8 @@ API endpoints:
 
     [API - No Auth]
     ------------
-    - /api/v1/health (health check - HEAD request)
+    - /api/v1/health (health check - GET/HEAD request)
+    - /api/v1/master_calendar (master Sri Lanka Holidays ICS feed)
 
     [API - With Auth]
     ------------
@@ -23,6 +24,7 @@ API endpoints:
     - /api/v1/check_holiday (check whether a given date is a holiday or not)
     - /api/v1/holiday_info (information about a given holiday)
     - /api/v1/holidays (list of holidays for a given year/month)
+    - /api/v1/combined_calendar (merge a personal ICS feed with the master ICS)
 
 Docs:
     - /docs (Swagger UI)
@@ -35,28 +37,36 @@ import json
 import aiofiles
 import logging
 import os
-from datetime import date, datetime, timezone
-from pathlib import Path
-
-from secrets import compare_digest
-from typing import Annotated
-import httpx
 import asyncio
 import socket
+import ssl
+from contextlib import asynccontextmanager
+from datetime import date, datetime, timezone
+from pathlib import Path
+from secrets import compare_digest
+from typing import Annotated
+from urllib.parse import urlparse
+
+import httpx
 import httpcore
+import ipaddress
 import redis
 from dotenv import load_dotenv
 from fastapi import Depends, FastAPI, HTTPException, Query, Response, status
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import RedirectResponse, FileResponse
-from fastapi.security import APIKeyHeader
+from fastapi.security import APIKeyHeader, APIKeyQuery
 from fastapi.staticfiles import StaticFiles
 from icalendar import Calendar
-import anyio
-import ipaddress
-import ssl
 
 
 class SafeNetworkBackend(httpcore.AsyncNetworkBackend):
+    """Network backend that refuses to open a connection to a non-global IP.
+
+    The connection is re-resolved here (rather than trusting the URL validation
+    step) so that a DNS answer cannot change between the check and the connect.
+    """
+
     def __init__(self):
         self.backend = httpcore.AnyIOBackend()
 
@@ -77,8 +87,11 @@ class SafeNetworkBackend(httpcore.AsyncNetworkBackend):
         valid_ip = None
         for family, type_, proto, canonname, sockaddr in addrinfo:
             ip = sockaddr[0]
-            ip_obj = ipaddress.ip_address(ip)
-            if ip_obj.is_global and not ip_obj.is_multicast and not ip_obj.is_unspecified and not ip_obj.is_loopback and not ip_obj.is_private and not ip_obj.is_link_local:
+            try:
+                ip_obj = ipaddress.ip_address(ip)
+            except ValueError:
+                continue
+            if _is_global_unicast(ip_obj):
                 valid_ip = ip
                 break
 
@@ -108,11 +121,13 @@ class SafeNetworkBackend(httpcore.AsyncNetworkBackend):
 class SafeAsyncHTTPTransport(httpx.AsyncHTTPTransport):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
+        verify = kwargs.get("verify", True)
+        limits = kwargs.get("limits", httpx.Limits())
         self._pool = httpcore.AsyncConnectionPool(
-            ssl_context=kwargs.get("verify", True) if isinstance(kwargs.get("verify", True), ssl.SSLContext) else httpcore.default_ssl_context(),
-            max_connections=kwargs.get("limits", httpx.Limits()).max_connections,
-            max_keepalive_connections=kwargs.get("limits", httpx.Limits()).max_keepalive_connections,
-            keepalive_expiry=kwargs.get("limits", httpx.Limits()).keepalive_expiry,
+            ssl_context=verify if isinstance(verify, ssl.SSLContext) else httpcore.default_ssl_context(),
+            max_connections=limits.max_connections,
+            max_keepalive_connections=limits.max_keepalive_connections,
+            keepalive_expiry=limits.keepalive_expiry,
             http1=kwargs.get("http1", True),
             http2=kwargs.get("http2", False),
             retries=kwargs.get("retries", 0),
@@ -120,6 +135,7 @@ class SafeAsyncHTTPTransport(httpx.AsyncHTTPTransport):
             uds=kwargs.get("uds", None),
             network_backend=SafeNetworkBackend(),
         )
+
 
 # Configure logging
 logging.basicConfig(level=logging.INFO)
@@ -132,42 +148,171 @@ load_dotenv()
 # Define API version
 API_VERSION = "1.1.2"
 
-# Define year limits
+# Repository root. This file lives in <root>/src/api/app.py, so the layout is
+# resolved from the module location instead of the process working directory.
+BASE_DIR = Path(__file__).resolve().parents[2]
+DATA_DIR = BASE_DIR / "data" / "holidays"
+JSON_DIR = DATA_DIR / "json"
+ICS_DIR = DATA_DIR / "ics"
+PUBLIC_DIR = BASE_DIR / "public"
+
+# Data store year limits. YEAR_MIN is fixed; YEAR_MAX is derived from the data
+# files that actually exist so adding a new year needs no code change.
 YEAR_MIN = 2021
-YEAR_MAX = 2028
+try:
+    _available_years = [
+        int(p.stem) for p in JSON_DIR.glob("*.json") if p.stem.isdigit()
+    ]
+    YEAR_MAX = max(_available_years) if _available_years else 2028
+except OSError:  # pragma: no cover - defensive
+    logger.error("Could not enumerate holiday data files; using fallback YEAR_MAX.")
+    YEAR_MAX = 2028
 
 # Get fallback API keys from environment variables
-FALLBACK_API_KEYS = os.getenv("API_KEYS", "").split(",")
+FALLBACK_API_KEYS = [
+    key.strip() for key in os.getenv("API_KEYS", "").split(",") if key.strip()
+]
 
-# Define API key header for authentication
+# Define API key schemes for authentication (header and query parameter)
 api_key_header_scheme = APIKeyHeader(name="X-API-Key", auto_error=False)
+api_key_query_scheme = APIKeyQuery(name="api_key", auto_error=False)
 
-app = FastAPI()
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    """Close the Redis connection pool on shutdown."""
+    yield
+    if REDIS_CLIENT is not None:
+        try:
+            REDIS_CLIENT.close()
+        except Exception:  # pragma: no cover - best effort cleanup
+            logger.error("Failed to close Redis connection")
+
+
+app = FastAPI(lifespan=lifespan)
+
+# CORS is opt-in: set CORS_ALLOWED_ORIGINS to a comma separated list of origins
+# when the web frontend is served from a different host than the API.
+_cors_origins = [
+    origin.strip()
+    for origin in os.getenv("CORS_ALLOWED_ORIGINS", "").split(",")
+    if origin.strip()
+]
+if _cors_origins:
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=_cors_origins,
+        allow_methods=["GET", "HEAD", "OPTIONS"],
+        allow_headers=["X-API-Key"],
+    )
+
+
+@app.middleware("http")
+async def add_security_headers(request, call_next):
+    """Add baseline security headers to every response."""
+    response = await call_next(request)
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("Referrer-Policy", "no-referrer")
+    return response
+
 
 # Mount static files on dev server
 if os.getenv("ENV") == "DEV":
     logger.info("Mounting static files for DEV environment")
-    app.mount("/public", StaticFiles(directory="public", html=True), name="public")
+    app.mount("/public", StaticFiles(directory=str(PUBLIC_DIR), html=True), name="public")
+
+
+def _make_redis_client() -> redis.Redis | None:
+    """Create and verify a Redis client, returning None when it is unavailable."""
+    if not os.getenv("REDIS_HOST", ""):
+        logger.info("REDIS_HOST is not set; Redis caching disabled.")
+        return None
+
+    try:
+        port = int(os.getenv("REDIS_PORT", 6379))
+    except (TypeError, ValueError):
+        logger.error("Invalid REDIS_PORT value. Redis caching disabled.")
+        return None
+
+    try:
+        client = redis.Redis(
+            host=os.getenv("REDIS_HOST", ""),
+            port=port,
+            decode_responses=True,
+            username=os.getenv("REDIS_USERNAME", "") or None,
+            password=os.getenv("REDIS_PASSWORD", "") or None,
+            socket_connect_timeout=2.0,
+            socket_timeout=2.0,
+        )
+        client.ping()  # Test connection
+        logger.info("Redis connection established successfully.")
+        return client
+    except (redis.RedisError, OSError, ValueError) as exc:
+        logger.error("Failed to connect to Redis (%s). Falling back to file reads.", exc)
+        return None
+
 
 # Initialize Redis client
-REDIS_CLIENT: redis.Redis | None = None
-try:
-    REDIS_CLIENT = redis.Redis(
-        host=os.getenv("REDIS_HOST", ""),
-        port=int(os.getenv("REDIS_PORT", 0)),
-        decode_responses=True,
-        username=os.getenv("REDIS_USERNAME", ""),
-        password=os.getenv("REDIS_PASSWORD", ""),
-    )
-    REDIS_CLIENT.ping()  # Test connection
-    logger.info("Redis connection established successfully.")
-except redis.ConnectionError:
-    logger.error("Failed to connect to Redis. Falling back to file reads.")
-    REDIS_CLIENT = None
+REDIS_CLIENT: redis.Redis | None = _make_redis_client()
 
 
-async def verify_api_key(key: str | None = Depends(api_key_header_scheme)):
-    """Validate API key from Redis or fallback environment variables"""
+async def _redis_call(func, *args, **kwargs):
+    """Run a blocking Redis call in a worker thread.
+
+    The Redis client is synchronous; calling it directly from an async endpoint
+    would block the event loop for the duration of every round trip.
+    """
+    return await asyncio.to_thread(func, *args, **kwargs)
+
+
+def _check_key_in_redis(provided_hash: str) -> tuple[bool, bool]:
+    """Look up a key hash in Redis.
+
+    Returns ``(found_and_active, found_but_revoked)``.
+    """
+    json_data = REDIS_CLIENT.json().get("API_KEYS_V2", ".api_keys") or []
+    if not isinstance(json_data, list):
+        logger.error("Unexpected API_KEYS_V2 structure in Redis")
+        return False, False
+
+    for entry in json_data:
+        if not isinstance(entry, dict):
+            logger.warning("Ignoring malformed API key entry in Redis")
+            continue
+        stored_hash = entry.get("hash")
+        if not isinstance(stored_hash, str):
+            logger.warning("Ignoring API key entry without a valid hash")
+            continue
+        if not compare_digest(stored_hash, provided_hash):
+            continue
+        if entry.get("active") is False:
+            return False, True
+        return True, False
+    return False, False
+
+
+def _record_key_usage_sync(provided_hash: str) -> None:
+    """Increment the per-hour usage counter for a validated key."""
+    utc_now = datetime.now(timezone.utc)
+    hour_str = utc_now.strftime("%Y%m%d%H")  # 2025112814
+    counter_key = f"usage:{provided_hash[:16]}:{hour_str}"
+
+    pipe = REDIS_CLIENT.pipeline()
+    pipe.incr(counter_key)
+    pipe.expire(counter_key, 86400 * 30)
+    pipe.execute()
+
+
+async def verify_api_key(
+    key: str | None = Depends(api_key_header_scheme),
+    query_key: str | None = Depends(api_key_query_scheme),
+):
+    """Validate an API key from Redis, falling back to environment variables.
+
+    The key may be supplied either as the ``X-API-Key`` header or as the
+    ``api_key`` query parameter.
+    """
+    key = key or query_key
     if not key:
         logger.warning("API key is missing in the request")
         raise HTTPException(
@@ -182,38 +327,29 @@ async def verify_api_key(key: str | None = Depends(api_key_header_scheme)):
     if REDIS_CLIENT:
         try:
             logger.info("Checking API key in Redis")
-            json_data = REDIS_CLIENT.json().get("API_KEYS_V2", ".api_keys") or []
-            if isinstance(json_data, list):
-                for entry in json_data:
-                    if not compare_digest(entry.get("hash"), provided_hash):  # type: ignore
-                        continue
-                    if entry.get("active") is False:  # type: ignore
-                        logger.warning("API key marked as revoked in Redis")
-                        raise HTTPException(
-                            status_code=status.HTTP_401_UNAUTHORIZED,
-                            detail="Invalid or revoked API key. Use 'X-API-Key' header with a valid key.",
-                        )
-                    # Increment usage counter
-                    try:
-                        utc_now = datetime.now(timezone.utc)
-                        hour_str = utc_now.strftime("%Y%m%d%H")  # 2025112814
-                        counter_key = f"usage:{provided_hash[:16]}:{hour_str}"
-
-                        pipe = REDIS_CLIENT.pipeline()
-                        pipe.incr(counter_key)
-                        pipe.expire(counter_key, 86400 * 30)
-                        pipe.execute()
-                    except Exception:
-                        logger.error("Failed to log usage")
-                    logger.info("API key validated via Redis")
-                    return key
+            found, revoked = await _redis_call(_check_key_in_redis, provided_hash)
+            if revoked:
+                logger.warning("API key marked as revoked in Redis")
+                raise HTTPException(
+                    status_code=status.HTTP_401_UNAUTHORIZED,
+                    detail="Invalid or revoked API key. Use 'X-API-Key' header with a valid key.",
+                )
+            if found:
+                try:
+                    await _redis_call(_record_key_usage_sync, provided_hash)
+                except redis.RedisError:
+                    logger.error("Failed to log usage")
+                logger.info("API key validated via Redis")
+                return key
             logger.warning("API key not found in Redis. Possibly invalid key")
-        except (redis.RedisError, ValueError, AttributeError):
-            logger.error("Auth backend failed")
+        except redis.RedisError as exc:
+            # Redis is unreachable or misconfigured: fall back to the
+            # environment keys rather than rejecting every request.
+            logger.error("Auth backend failed (%s); falling back to environment keys", exc)
 
     # Fallback to environment variables
     logger.info("Checking API key against fallback environment variables")
-    if not FALLBACK_API_KEYS or not any(FALLBACK_API_KEYS):
+    if not FALLBACK_API_KEYS:
         logger.warning("No fallback API keys found in environment variables")
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -234,14 +370,19 @@ def _validate_and_read_json_file(
     year: int,
 ) -> tuple[list[dict] | None, int | None, dict | None]:
     """Validate path and load holiday data from JSON file for the given year."""
-    base_dir = Path("json")
+    base_dir = JSON_DIR
     filename = base_dir / f"{year}.json"
 
     # Resolve the path to prevent directory traversal
-    resolved_path = filename.resolve()
+    try:
+        resolved_path = filename.resolve()
+        inside_data_dir = resolved_path.parent.samefile(base_dir.resolve())
+    except OSError:
+        logger.warning("Invalid file path received: %s", filename)
+        return None, status.HTTP_400_BAD_REQUEST, {"error": "Invalid file path"}
 
     # Ensure the resolved path is within the intended directory
-    if not resolved_path.parent.samefile(base_dir.resolve()):
+    if not inside_data_dir:
         logger.warning("Invalid file path received: %s", resolved_path)
         return None, status.HTTP_400_BAD_REQUEST, {"error": "Invalid file path"}
 
@@ -267,7 +408,20 @@ def _validate_and_read_json_file(
         )
 
 
-def _fetch_holiday_data(year: int) -> tuple[list[dict] | None, int | None, dict | None]:
+def _redis_get_cache_sync(cache_key: str) -> list | None:
+    """Read and decode a cached payload (blocking Redis call)."""
+    cached = REDIS_CLIENT.get(cache_key)
+    if not cached:
+        return None
+    return json.loads(cached)
+
+
+def _redis_set_cache_sync(cache_key: str, holiday_data: list) -> None:
+    """Store a payload in Redis with a 24-hour TTL (blocking Redis call)."""
+    REDIS_CLIENT.setex(cache_key, 86400, json.dumps(holiday_data))
+
+
+async def _fetch_holiday_data(year: int) -> tuple[list[dict] | None, int | None, dict | None]:
     """Fetch holiday data from Redis cache or fallback to file reading."""
     cache_key = f"holidays:{year}"
     holiday_data = None
@@ -276,10 +430,9 @@ def _fetch_holiday_data(year: int) -> tuple[list[dict] | None, int | None, dict 
     if REDIS_CLIENT:
         try:
             logger.info("Checking Redis cache for %s", cache_key)
-            holiday_data_cached = REDIS_CLIENT.get(cache_key)
-            if holiday_data_cached:
+            holiday_data = await _redis_call(_redis_get_cache_sync, cache_key)
+            if holiday_data is not None:
                 logger.info("Cache hit for %s in Redis", cache_key)
-                holiday_data = json.loads(holiday_data_cached)  # type: ignore
                 return holiday_data, None, None
         except redis.RedisError:
             logger.error(
@@ -293,14 +446,16 @@ def _fetch_holiday_data(year: int) -> tuple[list[dict] | None, int | None, dict 
         logger.info(
             "No cache hit for %s, reading from file for year %s", cache_key, year
         )
-        holiday_data, err_status, err_detail = _validate_and_read_json_file(year)
+        holiday_data, err_status, err_detail = await asyncio.to_thread(
+            _validate_and_read_json_file, year
+        )
         if err_status is not None:
             return None, err_status, err_detail
 
         # Cache in Redis with 24-hour TTL
         if holiday_data and REDIS_CLIENT:
             try:
-                REDIS_CLIENT.setex(cache_key, 86400, json.dumps(holiday_data))
+                await _redis_call(_redis_set_cache_sync, cache_key, holiday_data)
                 logger.info("Cached %s in Redis", cache_key)
             except redis.RedisError:
                 logger.error("Failed to cache %s in Redis", cache_key)
@@ -347,7 +502,7 @@ async def get_holiday_info(year: int, month: int, day: int):
         )
         return None, status.HTTP_400_BAD_REQUEST, {"error": "Invalid date provided"}
 
-    holiday_data, err_status, err_detail = _fetch_holiday_data(year)
+    holiday_data, err_status, err_detail = await _fetch_holiday_data(year)
     if err_status is not None:
         return date_to_check, err_status, err_detail
 
@@ -391,9 +546,9 @@ if os.getenv("VERCEL") == "1":
         return RedirectResponse(url="/index.html", status_code=307)
 
 
-@app.head("/api/v1/health")
-async def api_health_head():
-    """Return status of the API (HEAD request)"""
+@app.api_route("/api/v1/health", methods=["GET", "HEAD"])
+async def api_health():
+    """Return status of the API (health check)"""
     return Response(status_code=status.HTTP_200_OK)
 
 
@@ -406,7 +561,7 @@ async def api_status(
         "status": "ok",
         "api_version": API_VERSION,
         "API_Key_Validation": "successful",
-        "timestamp": datetime.now().isoformat(),
+        "timestamp": datetime.now(timezone.utc).isoformat(),
         "redis_connected": REDIS_CLIENT is not None,
         "data_store_year_min": YEAR_MIN,
         "data_store_year_max": YEAR_MAX,
@@ -432,14 +587,14 @@ async def api_coverage_year(
     api_key: str = Depends(verify_api_key),
 ):
     """Return current data coverage in the API for a given year"""
-    base_dir = Path("json")
-    filename = base_dir / f"{year}.json"
-
-    # Resolve the path to prevent directory traversal
-    resolved_path = filename.resolve()
+    resolved_path = (JSON_DIR / f"{year}.json").resolve()
 
     # Ensure the resolved path is within the intended directory
-    if not resolved_path.parent.samefile(base_dir.resolve()):
+    try:
+        inside_data_dir = resolved_path.parent.samefile(JSON_DIR.resolve())
+    except OSError:
+        inside_data_dir = False
+    if not inside_data_dir:
         return {
             "year": year,
             "error": "Invalid file path",
@@ -519,12 +674,15 @@ async def holidays_list(
         return {"error": "Invalid format. Use 'simple' or 'full'"}
 
     # Safely construct file path
-    base_dir = Path("json")
-    filename = base_dir / f"{params.year}.json"
-    resolved_path = filename.resolve()
+    base_dir = JSON_DIR
+    resolved_path = (base_dir / f"{params.year}.json").resolve()
 
     # Ensure path is within json directory
-    if not resolved_path.parent.samefile(base_dir.resolve()):
+    try:
+        inside_data_dir = resolved_path.parent.samefile(base_dir.resolve())
+    except OSError:
+        inside_data_dir = False
+    if not inside_data_dir:
         response.status_code = status.HTTP_400_BAD_REQUEST
         return {"error": "Invalid file path"}
 
@@ -584,47 +742,79 @@ async def holidays_list(
     response.status_code = status.HTTP_200_OK
     return {"holidays": result}
 
+
+def _is_global_unicast(ip_obj) -> bool:
+    """Return True only for addresses that are safe to contact."""
+    return (
+        ip_obj.is_global
+        and not ip_obj.is_multicast
+        and not ip_obj.is_unspecified
+        and not ip_obj.is_reserved
+    )
+
+
+def _ensure_public_ip(ip_obj) -> None:
+    """Raise a 400 response when an address is not globally routable."""
+    if not _is_global_unicast(ip_obj):
+        raise HTTPException(status_code=400, detail="Invalid URL provided")
+
+
 def validate_ics_url(
     ics_url: str = Query(..., description="The user's ICS feed URL (e.g., from Canvas, Moodle, Edu Mail)")
 ) -> str:
-    """Validate the ICS URL to prevent SSRF"""
-    import socket
-    from urllib.parse import urlparse
-    import ipaddress
+    """Validate the ICS URL to prevent SSRF.
 
+    Literal IP hosts and hostnames are both resolved, and *every* resolved
+    address must be globally routable. The connection is re-resolved in
+    ``SafeNetworkBackend`` as well, so a DNS answer cannot change between this
+    check and the actual connect.
+    """
     parsed_url = urlparse(ics_url)
     if parsed_url.scheme not in ("http", "https"):
         raise HTTPException(
             status_code=400, detail="Invalid URL scheme. Must be http or https."
         )
 
-    try:
-        if parsed_url.hostname:
-            try:
-                ip_addr = ipaddress.ip_address(parsed_url.hostname)
-                if ip_addr.is_private or ip_addr.is_loopback or ip_addr.is_link_local or str(ip_addr) == "0.0.0.0":
-                    raise HTTPException(status_code=400, detail="Invalid URL provided")
-            except ValueError:
-                pass
-
-            ip = socket.gethostbyname(parsed_url.hostname)
-
-            if (
-                ip.startswith("127.")
-                or ip.startswith("192.168.")
-                or ip.startswith("10.")
-                or ip.startswith("172.")
-                or ip == "0.0.0.0"
-                or ip == "169.254.169.254"
-            ):
-                raise HTTPException(status_code=400, detail="Invalid URL provided")
-
-    except socket.gaierror:
-        raise HTTPException(status_code=400, detail="Failed to fetch the provided ICS URL")
-    except Exception as e:
-        if isinstance(e, HTTPException):
-            raise
+    hostname = parsed_url.hostname
+    if not hostname:
         raise HTTPException(status_code=400, detail="Invalid URL provided")
+
+    # Literal IP address in the URL (covers IPv4 and IPv6 forms).
+    try:
+        literal_ip = ipaddress.ip_address(hostname)
+    except ValueError:
+        literal_ip = None
+
+    if literal_ip is not None:
+        _ensure_public_ip(literal_ip)
+        return ics_url
+
+    # Hostname: resolve the IPv4 address (kept for compatibility) ...
+    try:
+        _ensure_public_ip(ipaddress.ip_address(socket.gethostbyname(hostname)))
+    except socket.gaierror as exc:
+        raise HTTPException(
+            status_code=400, detail="Failed to fetch the provided ICS URL"
+        ) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail="Invalid URL provided") from exc
+
+    # ... and additionally every address returned by getaddrinfo, so IPv6,
+    # CGNAT and multi-address hosts are all covered.
+    try:
+        addrinfo = socket.getaddrinfo(hostname, None, type=socket.SOCK_STREAM)
+    except socket.gaierror as exc:
+        # Fail closed: if the second lookup cannot be completed we cannot prove
+        # every address is public, so refuse the URL.
+        raise HTTPException(
+            status_code=400, detail="Failed to fetch the provided ICS URL"
+        ) from exc
+
+    for info in addrinfo:
+        try:
+            _ensure_public_ip(ipaddress.ip_address(info[4][0]))
+        except ValueError:
+            continue
 
     return ics_url
 
@@ -660,15 +850,16 @@ def merge_calendars(user_ics_text: str, sl_ics_text: str) -> bytes:
 
 
 @app.get("/api/v1/master_calendar")
-async def master_calendar():
-    """Return the Master Sri Lanka Holidays ICS calendar"""
-    import os
-    file_path = "ics/srilanka-holidays.ics"
-    if not os.path.exists(file_path):
-        file_path = "data/holidays/ics/srilanka-holidays.ics"
-    if os.path.exists(file_path):
-        return FileResponse(file_path, media_type="text/calendar", filename="srilanka-holidays.ics")
+async def master_calendar(response: Response):
+    """Return the Master Sri Lanka Holidays ICS calendar (public, no API key required)"""
+    master_path = ICS_DIR / "srilanka-holidays.ics"
+    if master_path.is_file():
+        response.headers["Cache-Control"] = "public, max-age=3600"
+        return FileResponse(
+            master_path, media_type="text/calendar", filename="srilanka-holidays.ics"
+        )
     raise HTTPException(status_code=404, detail="Master ICS file not found")
+
 
 @app.get("/api/v1/combined_calendar")
 async def combined_calendar(
@@ -687,27 +878,21 @@ async def combined_calendar(
 
                 async for chunk in user_response.aiter_bytes():
                     user_content.extend(chunk)
-                    if len(user_content) > 5 * 1024 * 1024: # 5MB limit
+                    if len(user_content) > 5 * 1024 * 1024:  # 5MB limit
                         raise HTTPException(status_code=400, detail="Provided ICS file is too large")
 
             user_text = user_content.decode("utf-8", errors="ignore")
 
             # Fetch Sri Lanka Holidays Master ICS locally for offline support
-            sl_ics_path = "ics/srilanka-holidays.ics"
-            import aiofiles
+            sl_ics_path = ICS_DIR / "srilanka-holidays.ics"
             try:
                 async with aiofiles.open(sl_ics_path, "r", encoding="utf-8") as sl_file:
                     sl_response_text = await sl_file.read()
             except FileNotFoundError:
-                sl_ics_path = "data/holidays/ics/srilanka-holidays.ics"
-                try:
-                    async with aiofiles.open(sl_ics_path, "r", encoding="utf-8") as sl_file:
-                        sl_response_text = await sl_file.read()
-                except FileNotFoundError:
-                    raise HTTPException(
-                        status_code=500,
-                        detail="Local Sri Lanka Holidays Master ICS file not found",
-                    )
+                raise HTTPException(
+                    status_code=500,
+                    detail="Local Sri Lanka Holidays Master ICS file not found",
+                )
 
             # Parse calendars
             ical_content = merge_calendars(user_text, sl_response_text)

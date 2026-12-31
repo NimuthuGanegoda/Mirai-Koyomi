@@ -3,12 +3,11 @@ from fastapi.testclient import TestClient
 
 from src.api.app import app, verify_api_key
 
-# Mock verify_api_key to avoid needing a real API key for testing SSRF
-async def mock_verify_api_key():
-    return "test-api-key"
-
 @pytest.fixture(autouse=True)
 def override_auth():
+    async def mock_verify_api_key():
+        return "test-api-key"
+
     app.dependency_overrides[verify_api_key] = mock_verify_api_key
     yield
     app.dependency_overrides.clear()

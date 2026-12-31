@@ -1,0 +1,5 @@
+# Development and test dependencies.
+-r base.txt
+pytest==9.2.0
+pytest-mock==3.17.0
+requests-mock==1.12.1

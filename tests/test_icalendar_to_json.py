@@ -1,7 +1,7 @@
 import json
-from unittest.mock import patch
 
 from src.converters.icalendar_to_json import ics_to_json
+
 
 def test_ics_to_json(tmp_path):
     # Create a temporary ICS file
@@ -20,16 +20,9 @@ END:VCALENDAR
 """
     ics_file.write_text(ics_content, encoding="utf-8")
 
-    # Create a temporary output directory
+    # Write the converted JSON into an explicit temporary directory.
     out_dir = tmp_path / "out_json"
-
-    with patch("src.converters.icalendar_to_json.os.path.abspath") as mock_abspath:
-        mock_abspath.return_value = str(out_dir)
-
-        ics_to_json(str(ics_file))
-
-    # Check output
-    assert mock_abspath.called
+    ics_to_json(str(ics_file), output_dir=str(out_dir))
 
     json_file_path = out_dir / "test_holidays.json"
     assert json_file_path.exists()

@@ -1,0 +1,14 @@
+[project]
+name = "mirai-koyomi"
+version = "1.1.2"
+description = "Sri Lanka public, bank and mercantile holidays API and calendar data"
+requires-python = ">=3.11"
+
+[tool.pytest.ini_options]
+testpaths = ["tests", "src/tests"]
+pythonpath = ["."]
+addopts = "-ra"
+filterwarnings = [
+    # Emitted by starlette's TestClient on import; not actionable here.
+    "ignore:Using `httpx` with `starlette.testclient`:DeprecationWarning",
+]
