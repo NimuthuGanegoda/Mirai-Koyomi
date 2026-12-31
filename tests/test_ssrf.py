@@ -1,10 +1,6 @@
 import asyncio
-import os
 import pytest
 from fastapi.testclient import TestClient
-
-# Ensure test uses a valid API key config
-os.environ["API_KEYS"] = "test"
 
 # Import app after setting environment variables
 from src.api.app import app, verify_api_key

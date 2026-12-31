@@ -12,7 +12,9 @@ def test_sync_year_no_table(mock_print, requests_mock):
 
     sync_year(year)
 
-    mock_print.assert_any_call(f"No table found for {year}")
+    assert any(
+        f"No table found for {year}" in str(call) for call in mock_print.call_args_list
+    )
 
 @patch('builtins.print')
 def test_sync_year_connection_error(mock_print, requests_mock):

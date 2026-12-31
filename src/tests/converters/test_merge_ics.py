@@ -48,7 +48,7 @@ def test_merge_all_ics():
 
     with patch("os.listdir", return_value=dummy_listdir):
         with patch("builtins.open", side_effect=fake_open) as mock_open_func:
-            merge_all_ics()
+            merge_all_ics(ics_dir="ics")
 
     # Verify os.listdir was called
     # output file logic

@@ -14,6 +14,11 @@ import xml.etree.ElementTree as ET
 
 from icalendar import Calendar
 
+try:
+    from src.converters._paths import resolve_output_dir
+except ImportError:  # pragma: no cover - direct script execution
+    from _paths import resolve_output_dir
+
 XML_DIR_NAME = "xml"
 
 
@@ -69,12 +74,14 @@ def _derive_categories_xml(summary, categories_field, description_field=None):
     return "\n".join(f"- {c}" for c in cats)
 
 
-def ics_to_xml(file_path):
+def ics_to_xml(file_path, output_dir=None):
     """
     Convert the prepared iCalendar file to XML format.
 
     Args:
         file_path (str): The path to the iCalendar file.
+        output_dir (str, optional): Directory to write the XML file into.
+            Defaults to ``data/holidays/xml`` inside the repository.
 
     Returns:
         None
@@ -116,19 +123,7 @@ def ics_to_xml(file_path):
 
     tree = ET.ElementTree(root)
 
-    mocked_dir = os.path.abspath(os.path.join(os.curdir, os.pardir, "srilanka-holidays", XML_DIR_NAME))
-    real_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "data", "holidays", XML_DIR_NAME))
-    if "tmp" in file_path or "tmp" in mocked_dir or mocked_dir.startswith("/tmp"):
-        xml_dir = mocked_dir
-    elif os.path.exists(real_dir) or os.path.exists(os.path.join("data", "holidays", XML_DIR_NAME)):
-        xml_dir = real_dir if os.path.exists(os.path.dirname(real_dir)) else mocked_dir
-        if not os.path.exists(xml_dir):
-            alt = os.path.abspath(os.path.join("data", "holidays", XML_DIR_NAME))
-            if os.path.exists(os.path.dirname(alt)):
-                xml_dir = alt
-    else:
-        xml_dir = mocked_dir
-    os.makedirs(xml_dir, exist_ok=True)
+    xml_dir = resolve_output_dir(XML_DIR_NAME, file_path, output_dir)
 
     # Get the filename (without extension) from the input path
     file_name = os.path.splitext(os.path.basename(file_path))[0]

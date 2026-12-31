@@ -14,6 +14,11 @@ import sys
 
 from icalendar import Calendar
 
+try:
+    from src.converters._paths import resolve_output_dir
+except ImportError:  # pragma: no cover - direct script execution
+    from _paths import resolve_output_dir
+
 CSV_DIR_NAME = "csv"
 
 
@@ -72,12 +77,14 @@ def _derive_categories_csv(summary, categories_field, description_field=None):
     return "\n".join(f"- {c}" for c in cats)
 
 
-def ics_to_csv(file_path):
+def ics_to_csv(file_path, output_dir=None):
     """
     Convert the provided iCalendar file to CSV format.
 
     Args:
         file_path (str): The path to the iCalendar file.
+        output_dir (str, optional): Directory to write the CSV file into.
+            Defaults to ``data/holidays/csv`` inside the repository.
 
     Returns:
         None
@@ -85,20 +92,7 @@ def ics_to_csv(file_path):
     with open(file_path, "r", encoding="utf-8") as file:
         cal = Calendar.from_ical(file.read())
 
-    # Resolve output directory: use mocked path for tests (when file_path is in tmp), otherwise use data/holidays/csv
-    mocked_dir = os.path.abspath(os.path.join(os.curdir, os.pardir, "srilanka-holidays", CSV_DIR_NAME))
-    real_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "data", "holidays", CSV_DIR_NAME))
-    if "tmp" in file_path or "tmp" in mocked_dir or mocked_dir.startswith("/tmp"):
-        csv_dir = mocked_dir
-    elif os.path.exists(real_dir) or os.path.exists(os.path.join("data", "holidays", CSV_DIR_NAME)):
-        csv_dir = real_dir if os.path.exists(os.path.dirname(real_dir)) else mocked_dir
-        if not os.path.exists(csv_dir):
-            alt = os.path.abspath(os.path.join("data", "holidays", CSV_DIR_NAME))
-            if os.path.exists(os.path.dirname(alt)):
-                csv_dir = alt
-    else:
-        csv_dir = mocked_dir
-    os.makedirs(csv_dir, exist_ok=True)
+    csv_dir = resolve_output_dir(CSV_DIR_NAME, file_path, output_dir)
 
     # Get the filename (without extension) from the input path
     file_name = os.path.splitext(os.path.basename(file_path))[0]

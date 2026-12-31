@@ -23,7 +23,7 @@
   },
   {
     "uid": "sl_155@srilanka-holidays.api",
-    "summary": "National Day *†‡",
+    "summary": "Independence Day *†‡",
     "categories": [
       "Public Holiday",
       "Bank Holiday",
@@ -45,7 +45,7 @@
   },
   {
     "uid": "sl_157@srilanka-holidays.api",
-    "summary": "Mahasivarathri Day *†",
+    "summary": "Maha Shivarathri Day *†",
     "categories": [
       "Public Holiday",
       "Bank Holiday"
@@ -55,7 +55,7 @@
   },
   {
     "uid": "sl_158@srilanka-holidays.api",
-    "summary": "Id Ul-Fitr (Ramazan Festival Day) *†",
+    "summary": "Id-Ul-Fitre (Ramazan Festival Day) *†",
     "categories": [
       "Public Holiday",
       "Bank Holiday"
@@ -65,14 +65,14 @@
   },
   {
     "uid": "sl_159@srilanka-holidays.api",
-    "summary": "Madin Full Moon Poya Day *†",
+    "summary": "Medin Full Moon Poya Day *†",
     "categories": [
       "Public Holiday",
       "Bank Holiday",
       "Poya Holiday"
     ],
-    "start": "2027-03-21",
-    "end": "2027-03-22"
+    "start": "2027-03-22",
+    "end": "2027-03-23"
   },
   {
     "uid": "sl_160@srilanka-holidays.api",
@@ -119,7 +119,7 @@
   },
   {
     "uid": "sl_164@srilanka-holidays.api",
-    "summary": "May Day (Labour Day) *†‡",
+    "summary": "May Day (International Workers' Day) *†‡",
     "categories": [
       "Public Holiday",
       "Bank Holiday",
@@ -139,7 +139,7 @@
   },
   {
     "uid": "sl_165@srilanka-holidays.api",
-    "summary": "Id Ul-Alha (Hadji Festival Day) *†",
+    "summary": "Id-Ul-Allah (Hadji Festival Day) *†",
     "categories": [
       "Public Holiday",
       "Bank Holiday"
@@ -155,8 +155,8 @@
       "Bank Holiday",
       "Poya Holiday"
     ],
-    "start": "2027-05-20",
-    "end": "2027-05-21"
+    "start": "2027-05-19",
+    "end": "2027-05-20"
   },
   {
     "uid": "sl_167@srilanka-holidays.api",
@@ -167,8 +167,8 @@
       "Mercantile Holiday",
       "Poya Holiday"
     ],
-    "start": "2027-05-21",
-    "end": "2027-05-22"
+    "start": "2027-05-20",
+    "end": "2027-05-21"
   },
   {
     "uid": "sl_168@srilanka-holidays.api",
@@ -203,7 +203,7 @@
   },
   {
     "uid": "sl_170@srilanka-holidays.api",
-    "summary": "Milad-un-Nabi (Holy Prophet's Birthday) *†‡",
+    "summary": "Milad-Un-Nabi (Holy Prophet's Birthday) *†‡",
     "categories": [
       "Public Holiday",
       "Bank Holiday",
@@ -265,7 +265,7 @@
   },
   {
     "uid": "sl_174@srilanka-holidays.api",
-    "summary": "Deepavali Festival Day *†",
+    "summary": "Deepawali Festival Day *†",
     "categories": [
       "Public Holiday",
       "Bank Holiday"
@@ -275,7 +275,7 @@
   },
   {
     "uid": "sl_175@srilanka-holidays.api",
-    "summary": "Ill Full Moon Poya Day *†",
+    "summary": "Il Full Moon Poya Day *†",
     "categories": [
       "Public Holiday",
       "Bank Holiday",
